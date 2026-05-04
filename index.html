@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Chess</title>
+<script src="/socket.io/socket.io.js"></script>
+
+<style>
+body{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  min-height:100vh;
+  background:#222;
+  color:white;
+  font-family:sans-serif;
+}
+
+.board{
+  display:grid;
+  width:min(90vw,640px);
+  height:min(90vw,640px);
+  grid-template-columns:repeat(8,1fr);
+}
+
+.square{
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  font-size:clamp(20px,5vw,42px);
+}
+
+.light{background:#f0d9b5;}
+.dark{background:#b58863;}
+.highlight{background:yellow!important;}
+</style>
+</head>
+
+<body>
+
+<div id="banner">White to move</div>
+
+<div id="board" class="board"></div>
+
+<script>
+const socket=io();
+const boardDiv=document.getElementById("board");
+
+let state=[];
+let selected=null;
+let legalMoves=[];
+
+function canMove(p,f,t){
+  const dr=t.r-f.r,dc=t.c-f.c;
+  if("♘♞".includes(p)) return (Math.abs(dr)===2&&Math.abs(dc)===1)||(Math.abs(dr)===1&&Math.abs(dc)===2);
+  if("♔♚".includes(p)) return Math.abs(dr)<=1&&Math.abs(dc)<=1;
+  if("♖♜".includes(p)) return dr===0||dc===0;
+  if("♗♝".includes(p)) return Math.abs(dr)===Math.abs(dc);
+  if("♕♛".includes(p)) return dr===0||dc===0||Math.abs(dr)===Math.abs(dc);
+  if(p==="♙") return dr===-1||(f.r===6&&dr===-2);
+  if(p==="♟") return dr===1||(f.r===1&&dr===2);
+}
+
+function render(){
+  boardDiv.innerHTML="";
+  for(let r=0;r<8;r++){
+    for(let c=0;c<8;c++){
+      const sq=document.createElement("div");
+      sq.className="square "+((r+c)%2?"dark":"light");
+
+      if(legalMoves.some(m=>m.r===r&&m.c===c))
+        sq.classList.add("highlight");
+
+      sq.onclick=()=>{
+        if(selected){
+          socket.emit("move",{from:selected,to:{r,c}});
+          selected=null;legalMoves=[];
+        }
+      };
+
+      const p=state[r][c];
+      if(p){
+        const el=document.createElement("div");
+        el.textContent=p;
+
+        el.onclick=(e)=>{
+          e.stopPropagation();
+          selected={r,c};
+          legalMoves=[];
+          for(let r2=0;r2<8;r2++){
+            for(let c2=0;c2<8;c2++){
+              if(canMove(p,{r,c},{r:r2,c:c2}))
+                legalMoves.push({r:r2,c:c2});
+            }
+          }
+          render();
+        };
+
+        el.draggable=true;
+        el.ondragstart=()=>selected={r,c};
+
+        sq.ondragover=e=>e.preventDefault();
+        sq.ondrop=()=>{
+          if(selected){
+            socket.emit("move",{from:selected,to:{r,c}});
+            selected=null;
+          }
+        };
+
+        sq.appendChild(el);
+      }
+
+      boardDiv.appendChild(sq);
+    }
+  }
+}
+
+socket.on("board",b=>{state=b;render();});
+socket.on("turn",t=>{
+  document.getElementById("banner").innerText =
+    t.charAt(0).toUpperCase()+t.slice(1)+" to move";
+});
+socket.on("status",m=>{
+  document.getElementById("banner").innerText="⚠ "+m;
+});
+socket.on("gameOver",m=>{
+  document.getElementById("banner").innerText="🏁 "+m;
+});
+</script>
+
+</body>
+</html>
